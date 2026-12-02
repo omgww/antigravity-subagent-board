@@ -35,14 +35,29 @@ if ($Junction) {
         }
     }
     New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
-    foreach ($sub in @('assets\personas', 'assets\starter-personas')) {
-        $staleDir = Join-Path $TargetDir $sub
-        if (Test-Path $staleDir) {
-            Remove-Item -Path $staleDir -Recurse -Force
+    foreach ($stale in @(
+        'assets\personas',
+        'assets\starter-personas',
+        'assets\preview.png',
+        'sidecars\board\tests',
+        '.github',
+        '.gitignore',
+        '.gitattributes'
+    )) {
+        $stalePath = Join-Path $TargetDir $stale
+        if (Test-Path $stalePath) {
+            Remove-Item -Path $stalePath -Recurse -Force
         }
     }
-    Get-ChildItem -Path $RepoRoot -Force | Where-Object { $_.Name -ne '.git' } | ForEach-Object {
+    $skipRoot = @('.git', '.github', '.gitignore', '.gitattributes')
+    Get-ChildItem -Path $RepoRoot -Force | Where-Object { $skipRoot -notcontains $_.Name } | ForEach-Object {
         Copy-Item -Path $_.FullName -Destination $TargetDir -Recurse -Force
+    }
+    foreach ($postClean in @('assets\preview.png', 'sidecars\board\tests')) {
+        $cleanPath = Join-Path $TargetDir $postClean
+        if (Test-Path $cleanPath) {
+            Remove-Item -Path $cleanPath -Recurse -Force
+        }
     }
     # Windows Antigravity host sidecar runner can fail on bare "node" command;
     # bind the installed copy's sidecar.json to the resolved node.exe path if available.
@@ -54,7 +69,7 @@ if ($Junction) {
         $jsonOut = $sc | ConvertTo-Json -Depth 10
         [System.IO.File]::WriteAllText($installedSidecar, $jsonOut + "`n", [System.Text.UTF8Encoding]::new($false))
     }
-    Write-Output "Installed (copy, excluding .git): $TargetDir"
+    Write-Output "Installed (copy): $TargetDir"
 }
 
 Write-Output "Custom personas folder: $PersonasDir"

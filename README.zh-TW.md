@@ -22,6 +22,8 @@
 
 ## 安裝
 
+未安裝 Git 者也可從 [Releases](https://github.com/omgww/antigravity-subagent-board/releases) 下載壓縮檔，解壓後執行下方對應的安裝腳本。
+
 **Windows (PowerShell)**
 ```powershell
 git clone https://github.com/omgww/antigravity-subagent-board.git

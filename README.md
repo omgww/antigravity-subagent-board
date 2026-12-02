@@ -22,6 +22,8 @@
 
 ## Installation
 
+Without Git, download the archive from [Releases](https://github.com/omgww/antigravity-subagent-board/releases), extract it, and run the install script below.
+
 **Windows (PowerShell)**
 ```powershell
 git clone https://github.com/omgww/antigravity-subagent-board.git
