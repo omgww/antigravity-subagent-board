@@ -1,0 +1,12 @@
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
+.env
+.env.*
+node_modules/
+package-lock.json
+coverage/
+.vscode/
+.idea/

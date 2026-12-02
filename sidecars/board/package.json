@@ -1,0 +1,14 @@
+{
+  "name": "antigravity-subagent-board",
+  "version": "0.1.0",
+  "license": "MPL-2.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "description": "Read-only sidecar UI backend for visualizing Antigravity multi-agent collaboration."
+}

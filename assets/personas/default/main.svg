@@ -1,0 +1,25 @@
+<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .ring { transform-origin: 32px 32px; animation: spin 16s linear infinite; }
+    .orbit { transform-origin: 32px 32px; animation: spin 9s linear infinite; }
+    .core { transform-origin: 32px 32px; animation: pulse 3.2s ease-in-out infinite; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes pulse { 0%, 100% { transform: scale(1); opacity: 0.92; } 50% { transform: scale(1.1); opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .ring, .orbit, .core { animation: none; } }
+  </style>
+  <defs>
+    <radialGradient id="mg" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.06"/>
+    </radialGradient>
+  </defs>
+  <polygon points="32,7 53.5,19.5 53.5,44.5 32,57 10.5,44.5 10.5,19.5" fill="url(#mg)" stroke="#3b82f6" stroke-width="2.4" stroke-linejoin="round"/>
+  <circle class="ring" cx="32" cy="32" r="16.5" fill="none" stroke="#60a5fa" stroke-width="1.5" stroke-dasharray="7 5" opacity="0.7"/>
+  <g class="core">
+    <path d="M32 19 L35.6 28.4 L45 32 L35.6 35.6 L32 45 L28.4 35.6 L19 32 L28.4 28.4 Z" fill="#93c5fd"/>
+    <circle cx="32" cy="32" r="3" fill="#eff6ff"/>
+  </g>
+  <g class="orbit">
+    <circle cx="32" cy="7.5" r="3.1" fill="#fbbf24" stroke="#0f172a" stroke-width="1.2"/>
+  </g>
+</svg>

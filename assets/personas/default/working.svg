@@ -1,0 +1,27 @@
+<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .outer { transform-origin: 32px 32px; animation: spinCw 1.6s linear infinite; }
+    .inner { transform-origin: 32px 32px; animation: spinCcw 2.4s linear infinite; }
+    .core { transform-origin: 32px 32px; animation: pulse 1.2s ease-in-out infinite; }
+    @keyframes spinCw { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes spinCcw { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+    @keyframes pulse { 0%, 100% { transform: scale(0.92); opacity: 0.9; } 50% { transform: scale(1.14); opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .outer, .inner, .core { animation: none; } }
+  </style>
+  <circle cx="32" cy="32" r="23" fill="#22c55e" fill-opacity="0.09"/>
+  <g class="outer">
+    <path d="M32 9 A23 23 0 0 1 55 32" fill="none" stroke="#22c55e" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M32 55 A23 23 0 0 1 9 32" fill="none" stroke="#38bdf8" stroke-width="3.4" stroke-linecap="round"/>
+    <circle cx="55" cy="32" r="2.2" fill="#86efac"/>
+    <circle cx="9" cy="32" r="2.2" fill="#7dd3fc"/>
+  </g>
+  <g class="inner">
+    <path d="M32 16.5 A15.5 15.5 0 0 1 45.4 24.3" fill="none" stroke="#4ade80" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
+    <path d="M32 47.5 A15.5 15.5 0 0 1 18.6 39.7" fill="none" stroke="#7dd3fc" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
+  </g>
+  <g class="core">
+    <circle cx="32" cy="32" r="7.2" fill="#22c55e" opacity="0.28"/>
+    <circle cx="32" cy="32" r="4.8" fill="#38bdf8"/>
+    <circle cx="32" cy="32" r="2.1" fill="#ffffff"/>
+  </g>
+</svg>

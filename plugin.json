@@ -1,0 +1,7 @@
+{
+  "name": "antigravity-subagent-board",
+  "displayName": "Subagent Board",
+  "version": "0.1.0",
+  "description": "Live team collaboration board for Antigravity /boost, /teamwork, /swarm, and multi-level subagent trees with swappable avatar packs.",
+  "logo": "assets/logo.svg"
+}

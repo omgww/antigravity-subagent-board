@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="frame-src 'none'; child-src 'none'; object-src 'none'">
+  <title>Subagent Board</title>
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="sb-shell">
+    <!-- Top Bar -->
+    <header class="sb-header">
+      <div class="sb-header-left">
+        <button id="btn-toggle-left" type="button" class="sb-icon-btn" aria-label="Toggle sidebar">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.75" y="2.5" width="12.5" height="11" rx="1.5"/><path d="M5.75 2.5v11"/></svg>
+        </button>
+        <h1 id="hdr-title" class="sb-title">Subagent Board</h1>
+        <select id="conv-select" class="sb-select hidden" aria-label="Conversation"></select>
+      </div>
+
+      <div class="sb-header-right">
+        <button id="btn-refresh" type="button" class="sb-icon-btn">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.67"/><path d="M13.5 2.75v2.75h-2.75"/></svg>
+        </button>
+        <select id="lang-select" class="sb-select" aria-label="Language"></select>
+        <select id="persona-select" class="sb-select" aria-label="Persona"></select>
+        <button id="btn-open-avatars" type="button" class="sb-btn">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 10.5V2.5M4.75 5.75 8 2.5l3.25 3.25M2.5 11.5v1a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1"/></svg>
+          <span id="lbl-btn-avatars"></span>
+        </button>
+        <button id="btn-toggle-right" type="button" class="sb-btn">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="3.5" r="1.75"/><circle cx="4" cy="12" r="1.75"/><circle cx="12" cy="12" r="1.75"/><path d="M7.2 5.1 4.8 10.4M8.8 5.1l2.4 5.3"/></svg>
+          <span id="lbl-btn-graph"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Narrow Mode Tabs (< 680px) -->
+    <nav id="narrow-tabs" class="sb-narrow-tabs hidden" role="tablist">
+      <button type="button" role="tab" data-ntab="chat" class="sb-ntab active"></button>
+      <button type="button" role="tab" data-ntab="squad" class="sb-ntab"></button>
+      <button type="button" role="tab" data-ntab="graph" class="sb-ntab"></button>
+    </nav>
+
+    <!-- Empty State -->
+    <div id="empty-state" class="sb-empty hidden">
+      <div class="sb-empty-card">
+        <div id="empty-title" class="sb-empty-title"></div>
+        <p id="empty-body" class="sb-empty-body"></p>
+      </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <div id="workspace" class="sb-workspace hidden">
+      <!-- Left Rail: Channels & Hierarchical Org Tree -->
+      <aside id="col-left" class="sb-left">
+        <div class="sb-channels">
+          <button id="ch-main" type="button" class="sb-ch-btn"></button>
+          <button id="ch-all" type="button" class="sb-ch-btn active"></button>
+        </div>
+        <div id="run-bar" class="sb-run-bar hidden">
+          <select id="run-select" class="sb-select sb-run-select" aria-label="Run"></select>
+        </div>
+        <div class="sb-squad-hdr">
+          <div class="sb-squad-title-grp">
+            <span id="lbl-squad" class="sb-section-lbl"></span>
+            <button id="btn-toggle-tree-all" type="button" class="sb-mini-text-btn hidden"></button>
+          </div>
+          <label class="sb-check-lbl">
+            <input id="toggle-hide-killed" type="checkbox">
+            <span id="lbl-active-only"></span>
+          </label>
+        </div>
+        <div id="squad-tree" class="sb-tree scroll-thin"></div>
+      </aside>
+      <div id="resizer-left" class="sb-resizer" role="separator" aria-orientation="vertical"></div>
+
+      <!-- Center Stage: Active Working Row + Team Chat -->
+      <main id="col-center" class="sb-center">
+        <div class="sb-stage-top">
+          <div class="sb-stage-bar">
+            <div id="active-row" class="sb-active-row scroll-thin"></div>
+            <div class="sb-stage-tools">
+              <button id="btn-collapse-all" type="button" class="sb-btn hidden"></button>
+              <button id="clear-member-pill" type="button" class="sb-filter-pill hidden">
+                <span id="clear-member-text"></span>
+                <span aria-hidden="true">×</span>
+              </button>
+              <button id="btn-toggle-search" type="button" class="sb-icon-btn" aria-label="Search">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.25"/><path d="m10.25 10.25 3.25 3.25"/></svg>
+                <span id="search-dot" class="sb-dot-indicator hidden"></span>
+              </button>
+            </div>
+          </div>
+          <div id="search-drawer" class="sb-search-drawer hidden">
+            <input id="search-input" type="search" class="sb-input" autocomplete="off">
+            <label class="sb-check-lbl">
+              <input id="toggle-tasks" type="checkbox">
+              <span id="lbl-show-tasks"></span>
+            </label>
+          </div>
+        </div>
+
+        <div id="feed-list" class="sb-feed scroll-thin" aria-live="polite"></div>
+
+        <button id="jump-latest" type="button" class="sb-jump hidden">
+          <span id="jump-label"></span>
+          <span aria-hidden="true">↓</span>
+        </button>
+      </main>
+      <div id="resizer-right" class="sb-resizer hidden" role="separator" aria-orientation="vertical"></div>
+
+      <!-- Right On-Demand Drawer: Graph & Member Inspector -->
+      <aside id="col-right" class="sb-right hidden">
+        <div class="sb-right-hdr">
+          <div class="sb-seg">
+            <button id="rtab-map" type="button" class="sb-seg-btn active"></button>
+            <button id="rtab-focus" type="button" class="sb-seg-btn"></button>
+          </div>
+          <button id="btn-close-right" type="button" class="sb-close-btn" aria-label="Close">✕</button>
+        </div>
+
+        <div id="rpane-map" class="sb-rpane-map">
+          <div class="sb-graph-bar">
+            <span id="lbl-graph-hint" class="sb-muted"></span>
+            <div class="sb-zoom-grp">
+              <button id="g-out" type="button" class="sb-mini-btn">-</button>
+              <button id="g-reset" type="button" class="sb-mini-btn">1:1</button>
+              <button id="g-in" type="button" class="sb-mini-btn">+</button>
+            </div>
+          </div>
+          <div id="graph-wrap" class="sb-graph-wrap">
+            <svg id="graph-svg" class="sb-graph-svg"></svg>
+          </div>
+        </div>
+
+        <div id="rpane-focus" class="sb-rpane-focus scroll-thin hidden"></div>
+      </aside>
+    </div>
+
+    <!-- Custom Avatar Upload Modal -->
+    <div id="avatar-modal" class="sb-modal-backdrop hidden">
+      <div class="sb-modal">
+        <div class="sb-modal-hdr">
+          <div>
+            <h2 id="mod-title" class="sb-modal-title"></h2>
+            <p id="mod-sub" class="sb-modal-sub"></p>
+          </div>
+          <button id="btn-close-modal" type="button" class="sb-close-btn" aria-label="Close">✕</button>
+        </div>
+        <div class="sb-modal-body scroll-thin">
+          <!-- Pack Pill Tabs + New Pack -->
+          <div class="sb-pack-tabs-wrap">
+            <div id="pack-tabs" class="sb-pack-tabs" role="tablist" aria-label="Custom Pack"></div>
+            <button id="btn-new-pack-toggle" type="button" class="sb-pack-tab sb-pack-tab-new">+ <span id="lbl-new-pack"></span></button>
+          </div>
+
+          <!-- Active Pack Name & Actions -->
+          <div class="sb-pack-bar">
+            <input id="pack-name-input" type="text" class="sb-input" maxlength="48">
+            <span id="mod-readonly-badge" class="sb-badge sb-readonly-badge hidden"></span>
+            <button id="btn-create-pack" type="button" class="sb-action-btn primary sb-btn-auto hidden"></button>
+            <button id="btn-cancel-pack" type="button" class="sb-btn hidden"></button>
+            <button id="btn-del-pack" type="button" class="sb-btn sb-btn-danger hidden"></button>
+          </div>
+
+          <!-- Live Preview Strip -->
+          <div class="sb-preview-strip">
+            <span id="mod-preview-lbl" class="sb-muted sb-preview-lbl"></span>
+            <div id="avatar-live-preview" class="sb-preview-row"></div>
+          </div>
+
+          <div id="mod-core-lbl" class="sb-mod-sec"></div>
+          <div id="slots-core" class="sb-slot-grid"></div>
+
+          <div id="mod-state-lbl" class="sb-mod-sec"></div>
+          <div id="slots-state" class="sb-slot-grid"></div>
+
+          <div class="sb-modal-foot">
+            <div class="sb-fit-grp">
+              <span id="mod-fit-lbl" class="sb-muted"></span>
+              <div class="sb-seg">
+                <button id="fit-contain" type="button" class="sb-seg-btn active"></button>
+                <button id="fit-cover" type="button" class="sb-seg-btn"></button>
+              </div>
+            </div>
+            <div class="sb-inline-actions">
+              <button id="btn-copy-path" type="button" class="sb-btn"></button>
+              <button id="btn-rescan" type="button" class="sb-btn"></button>
+            </div>
+          </div>
+          <div id="mod-path-hint" class="sb-path-hint"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="sb-toast hidden"></div>
+  <script src="/i18n.js"></script>
+  <script src="/markdown.js"></script>
+  <script src="/avatar_resolver.js"></script>
+  <script src="/avatar_modal.js"></script>
+  <script src="/runs.js"></script>
+  <script src="/graph.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
