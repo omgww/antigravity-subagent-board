@@ -1,5 +1,5 @@
 import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
-import { basename } from 'node:path';
+import { win32 } from 'node:path';
 
 const ANCHOR_BYTES = 64;
 const TAIL_LINES_CAP = 1024;
@@ -55,7 +55,7 @@ function describeToolCall(tc) {
   const path = unquote(args.Path || args.AbsolutePath || args.TargetFile);
   if (path) {
     const verb = { read_file: 'Read', write_file: 'Write', edit_file: 'Edit' }[name];
-    if (verb) return `${verb} ${basename(path)}`;
+    if (verb) return `${verb} ${win32.basename(path)}`;
   }
   if (name === 'code_search' && args.Query) return oneLine(`Search ${unquote(args.Query)}`);
   if (name === 'invoke_subagent' && args.Role) return oneLine(`Spawn ${unquote(args.Role)}`);

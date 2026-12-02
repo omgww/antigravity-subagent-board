@@ -67,6 +67,21 @@ describe('readTranscriptSummary', () => {
     assert.equal(e2.summary.steps, 1);
     assert.equal(e2.summary.idle, true);
     assert.equal(e2.summary.model, 'gemini-4-neon-high');
+
+    const posixPath = join(dir, 'posix.jsonl');
+    writeFileSync(
+      posixPath,
+      JSON.stringify({
+        step_index: 0,
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        model: 'gemini-4-flash',
+        tool_calls: [{ name: 'read_file', args: { Path: '/repo/src/engine.mjs' } }],
+      }) + '\n',
+      'utf-8',
+    );
+    const p1 = readTranscriptSummary(posixPath);
+    assert.equal(p1.summary.activity, 'Read engine.mjs');
   });
 
   it('handles cold-start EOF tail reading for files larger than 256 KB', () => {
