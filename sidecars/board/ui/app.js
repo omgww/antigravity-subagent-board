@@ -7,6 +7,7 @@ const {
   t,
   escHtml,
   renderMarkdownSafe,
+  sliceMarkdownPreview,
   renderLayeredGraph,
   resolveAvatarUrl,
   createAvatarModalController,
@@ -123,11 +124,54 @@ const state = {
   expandedMsgs: new Set(),
   autoFollow: true,
   unreadNew: 0,
+  feedInitialized: false,
+  lastFilterKey: '',
   lastFeedSig: '',
+  lastFeedBannerHtml: '',
+  lastFeedNoticeHtml: '',
+  lastTreeSig: '',
+  lastActiveSig: '',
+  lastGraphSig: '',
+  lastFocusSig: '',
   lastPersonaSig: '',
   lastRunSig: '',
   graph: { scale: 1, tx: 0, ty: 0, dragging: false, sx: 0, sy: 0 },
 };
+
+const MD_CACHE_CAP = 400;
+const mdCache = new Map();
+const feedMsgNodes = new Map();
+const msgElSig = new WeakMap();
+
+function renderMarkdownCached(body, isPreview) {
+  const input = isPreview ? sliceMarkdownPreview(body) : String(body || '');
+  const hit = mdCache.get(input);
+  if (hit !== undefined) {
+    mdCache.delete(input);
+    mdCache.set(input, hit);
+    return hit;
+  }
+  const html = renderMarkdownSafe(input);
+  mdCache.set(input, html);
+  if (mdCache.size > MD_CACHE_CAP) mdCache.delete(mdCache.keys().next().value);
+  return html;
+}
+
+function htmlToElement(html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html.trim();
+  return tpl.content.firstElementChild;
+}
+
+function isLongMessage(body) {
+  if (!body) return false;
+  if (body.length > 280) return true;
+  let lines = 1;
+  for (let i = 0; i < body.length; i++) {
+    if (body.charCodeAt(i) === 10 && ++lines > 5) return true;
+  }
+  return false;
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -174,6 +218,11 @@ function activePack() {
     || { id: 'default', mode: 'initials', fit: 'contain', slots: {} };
 }
 
+function activePackSig() {
+  const p = activePack();
+  return p ? `${p.id}|${p.mode}|${p.fit}|${JSON.stringify(p.slots || {})}` : '';
+}
+
 function avatarHtmlForPack(pack, agent, px = 32) {
   const tint = Number.isInteger(agent.tint) ? agent.tint : 0;
   const cls = `avatar-box tint-${tint}`;
@@ -182,7 +231,7 @@ function avatarHtmlForPack(pack, agent, px = 32) {
   if (url) {
     const fitCls = pack?.fit === 'cover' ? 'fit-cover' : 'fit-contain';
     return `<div class="${cls}" data-main="${Boolean(agent.isMain)}" data-state="${escHtml(agent.state)}" style="${style}">
-      <img src="${escHtml(url)}" alt="" class="${fitCls}">
+      <img src="${escHtml(url)}" alt="" decoding="async" class="${fitCls}">
     </div>`;
   }
   const code = String(agent.role || 'AG').split(/[\s(]/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'AG';
@@ -201,7 +250,7 @@ function miniAvatarHtml(agent) {
   const url = resolveAvatarUrl(pack, agent);
   if (url) {
     const fitCls = pack?.fit === 'cover' ? 'fit-cover' : 'fit-contain';
-    return `<span class="avatar-box avatar-mini tint-${tint}"><img src="${escHtml(url)}" alt="" class="${fitCls}"></span>`;
+    return `<span class="avatar-box avatar-mini tint-${tint}"><img src="${escHtml(url)}" alt="" decoding="async" class="${fitCls}"></span>`;
   }
   const code = String(agent.role || 'AG').split(/[\s(]/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'AG';
   return `<span class="avatar-box avatar-mini tint-${tint}"><span class="avatar-initials">${escHtml(code)}</span></span>`;
@@ -369,7 +418,13 @@ function renderOrgTree(board) {
   $('ch-all').classList.toggle('active', state.channel === 'all' && !state.memberFilter);
 
   const visible = agents.filter((a) => !state.hideKilled || a.state !== 'killed');
-  const childrenOf = (pid) => visible.filter((a) => a.parentId === pid);
+  const childrenByParent = new Map();
+  for (const a of visible) {
+    if (!a.parentId) continue;
+    if (!childrenByParent.has(a.parentId)) childrenByParent.set(a.parentId, []);
+    childrenByParent.get(a.parentId).push(a);
+  }
+  const childrenOf = (pid) => childrenByParent.get(pid) || [];
   const canOpen = Boolean(window.sidecar?.ui?.toggleConversation);
 
   const foldableIds = visible.filter((a) => !a.isMain && childrenOf(a.id).length > 0).map((a) => a.id);
@@ -382,6 +437,19 @@ function renderOrgTree(board) {
     foldBtn.classList.add('hidden');
   }
 
+  const treeSig = JSON.stringify([
+    activePackSig(),
+    getLocale(),
+    state.hideKilled,
+    state.memberFilter,
+    board.viewerId || '',
+    canOpen,
+    [...state.collapsedTree].sort(),
+    visible.map((a) => [a.id, a.parentId, a.depth, a.role, a.state, a.model, a.tint]),
+  ]);
+  if (treeSig === state.lastTreeSig) return;
+  state.lastTreeSig = treeSig;
+
   function renderNode(a, isRoot) {
     const kids = childrenOf(a.id);
     const collapsed = state.collapsedTree.has(a.id);
@@ -389,6 +457,8 @@ function renderOrgTree(board) {
     const isViewer = board.viewerId && a.id === board.viewerId;
     const modelLabel = a.model;
     const stateLabel = t(`states.${a.state}`);
+    const depthTier = Math.min(a.depth || 0, 4);
+    const avatarPx = isRoot ? 42 : (depthTier === 1 ? 36 : 30);
 
     const tierBadge = a.isMain
       ? `<span class="tier-pill main">${escHtml(t('mainTag'))}</span>`
@@ -397,12 +467,12 @@ function renderOrgTree(board) {
       ? `<span class="tier-pill coord">${escHtml(t('youTag'))}</span>`
       : '';
 
-    return `<div class="tree-node ${kids.length ? 'has-kids' : 'is-leaf'}">
+    return `<div class="tree-node ${kids.length ? 'has-kids' : 'is-leaf'}" data-depth="${depthTier}">
       <div data-pick-member="${escHtml(a.id)}" title="${escHtml(a.role)} · ${escHtml(stateLabel)}${modelLabel ? ` · ${escHtml(modelLabel)}` : ''}" class="tree-row ${isRoot ? 'is-root' : 'is-child'} ${kids.length && !collapsed ? 'is-open' : ''} ${a.state === 'killed' ? 'is-killed' : ''} ${selected ? 'selected' : ''}">
         ${kids.length
           ? `<button type="button" data-collapse-tree="${escHtml(a.id)}" class="tree-collapse">${collapsed ? '▸' : '▾'}</button>`
-          : '<span class="tree-spacer"></span>'}
-        ${avatarHtml(a, isRoot ? 46 : 40)}
+          : ''}
+        ${avatarHtml(a, avatarPx)}
         <div class="tree-meta">
           <div class="tree-name-line">
             <span class="tree-role ${isRoot || kids.length ? 'strong' : ''}">${escHtml(a.role)}</span>
@@ -412,7 +482,7 @@ function renderOrgTree(board) {
             <span class="status-dot" data-state="${escHtml(a.state)}"></span>
             <span>${escHtml(stateLabel)}</span>
           </div>
-          ${modelLabel ? `<div class="tree-model">${escHtml(modelLabel)}</div>` : ''}
+          ${modelLabel ? `<div class="tree-model" title="${escHtml(modelLabel)}">${escHtml(modelLabel)}</div>` : ''}
         </div>
         ${canOpen ? `<button type="button" data-open-conv="${escHtml(a.id)}" class="row-jump" title="${escHtml(t('openConv'))}">↗</button>` : ''}
       </div>
@@ -456,6 +526,14 @@ function renderRunBar(scoped) {
 
 function renderActiveRow(board) {
   const active = (board.agents || []).filter((a) => a.state === 'working' || a.state === 'error' || a.state === 'stuck');
+  const activeSig = JSON.stringify([
+    activePackSig(),
+    getLocale(),
+    active.map((a) => [a.id, a.role, a.state, a.model, a.activity, a.tint, formatAgo(a.lastActiveMs)]),
+  ]);
+  if (activeSig === state.lastActiveSig) return;
+  state.lastActiveSig = activeSig;
+
   const row = $('active-row');
   if (!active.length) {
     row.innerHTML = `<div class="sb-idle-line"><span class="status-dot" data-state="done"></span><span>${escHtml(t('allIdle'))}</span></div>`;
@@ -520,12 +598,7 @@ function countHiddenDeepMessages(board) {
   return count;
 }
 
-function renderChat(board, forceFeed = false) {
-  const agentsById = new Map((board.agents || []).map((a) => [a.id, a]));
-  const hasSearch = Boolean(state.search.trim() || state.showTasks);
-  $('search-dot').classList.toggle('hidden', !hasSearch);
-  $('search-drawer').classList.toggle('hidden', !state.searchOpen);
-
+function updateCollapseAllBtn() {
   const collapseBtn = $('btn-collapse-all');
   if (state.expandedMsgs.size > 0) {
     collapseBtn.textContent = t('collapseAll', { n: state.expandedMsgs.size });
@@ -533,6 +606,108 @@ function renderChat(board, forceFeed = false) {
   } else {
     collapseBtn.classList.add('hidden');
   }
+}
+
+function buildMessageItem(m, agentsById, packSig, locale) {
+  const from = agentsById.get(m.from) || { id: m.from, role: m.fromRole || m.from, state: 'waiting', tint: 0, isMain: false, model: '' };
+  const to = agentsById.get(m.to) || { id: m.to, role: m.toRole || m.to, state: 'waiting', tint: 1, isMain: false, model: '' };
+  const tier = computeMessageTier(m, agentsById);
+  const avatarPx = tier === 0 ? (from.isMain ? 56 : 50) : 44;
+
+  const dir = m.direction || 'message';
+  const body = m.content || '';
+  const isLong = isLongMessage(body);
+  const expanded = state.expandedMsgs.has(m.id);
+
+  const sig = JSON.stringify([
+    packSig,
+    locale,
+    m.id,
+    m.read,
+    dir,
+    tier,
+    expanded,
+    m.timestamp,
+    body.length,
+    body.slice(0, 48),
+    body.slice(-24),
+    from.role,
+    from.state,
+    from.tint,
+    from.model,
+    from.isMain,
+    to.role,
+    to.state,
+    to.tint,
+  ]);
+
+  const renderHtml = () => {
+    const dirLabel = dir === 'assign' ? t('dirAssign')
+      : dir === 'report' ? t('dirReport')
+      : dir === 'task' ? t('dirTask')
+      : t('dirMessage');
+    const readHtml = m.read
+      ? `<span title="${escHtml(t('readDone'))}">✓</span>`
+      : `<span class="sb-unread-tag">${escHtml(t('unread'))}</span>`;
+    const bodyHtml = renderMarkdownCached(body, isLong && !expanded);
+
+    return `<article class="sb-msg depth-tier-${tier} ${isLong ? (expanded ? 'is-expanded' : 'is-collapsed') : ''}" data-msg-id="${escHtml(m.id)}">
+      <div class="sb-msg-rail-col">
+        <button type="button" data-inspect-agent="${escHtml(from.id)}" title="${escHtml(from.role)}${from.model ? ` (${escHtml(from.model)})` : ''}" class="sb-msg-avatar-btn">
+          ${avatarHtml(from, avatarPx)}
+        </button>
+        ${isLong ? `<button type="button" data-toggle-expand="${escHtml(m.id)}" class="sb-msg-rail rail-${escHtml(dir)}" title="${escHtml(expanded ? t('railCollapseHint') : t('railExpandHint'))}" aria-label="${escHtml(expanded ? t('collapse') : t('expand'))}"><span class="sb-msg-rail-line"></span></button>` : ''}
+      </div>
+      <div class="sb-msg-body-wrap">
+        <div class="sb-msg-hdr">
+          <div class="sb-msg-route">
+            <button type="button" data-inspect-agent="${escHtml(from.id)}" class="sb-actor-btn sender">${escHtml(from.role)}</button>
+            <span class="dir-badge dir-${escHtml(dir)}">${escHtml(dirLabel)}</span>
+            <button type="button" data-inspect-agent="${escHtml(to.id)}" class="sb-actor-btn target">${miniAvatarHtml(to)}<span>@${escHtml(to.role)}</span></button>
+          </div>
+          <div class="sb-msg-meta">
+            <span>${escHtml(formatTime(m.timestamp))}</span>
+            ${readHtml}
+          </div>
+        </div>
+        <div class="sb-msg-box box-${escHtml(dir)}">
+          <div class="sb-msg-content ${isLong && !expanded ? 'is-clamped' : ''}">${bodyHtml}</div>
+          ${isLong && !expanded ? `<button type="button" data-toggle-expand="${escHtml(m.id)}" class="sb-clamp-fade" title="${escHtml(t('railExpandHint'))}" aria-label="${escHtml(t('expand'))}"></button>` : ''}
+        </div>
+      </div>
+    </article>`;
+  };
+
+  return { sig, renderHtml };
+}
+
+function patchSingleMessage(board, msgId) {
+  updateCollapseAllBtn();
+  const feed = $('feed-list');
+  const existing = feedMsgNodes.get(msgId);
+  const m = (board.messages || []).find((item) => item.id === msgId);
+  if (!existing || existing.parentElement !== feed || !m) {
+    renderChat(board, true);
+    return feedMsgNodes.get(msgId) || null;
+  }
+
+  const agentsById = new Map((board.agents || []).map((a) => [a.id, a]));
+  const item = buildMessageItem(m, agentsById, activePackSig(), getLocale());
+  const nextEl = htmlToElement(item.renderHtml());
+  msgElSig.set(nextEl, item.sig);
+  feed.replaceChild(nextEl, existing);
+  feedMsgNodes.set(msgId, nextEl);
+  state.lastFeedSig = '';
+  return nextEl;
+}
+
+function renderChat(board, forceFeed = false) {
+  const agentsById = new Map((board.agents || []).map((a) => [a.id, a]));
+  const hasSearch = Boolean(state.search.trim() || state.showTasks);
+  $('search-dot').classList.toggle('hidden', !hasSearch);
+  $('search-drawer').classList.toggle('hidden', !state.searchOpen);
+
+  updateCollapseAllBtn();
 
   const focusMember = state.memberFilter ? agentsById.get(state.memberFilter) : null;
   if (state.memberFilter) {
@@ -544,9 +719,11 @@ function renderChat(board, forceFeed = false) {
 
   const msgs = filteredMessages(board);
   const hiddenDeepCount = countHiddenDeepMessages(board);
+  const packSig = activePackSig();
+  const locale = getLocale();
   const sig = JSON.stringify([
-    state.personaId,
-    getLocale(),
+    packSig,
+    locale,
     state.channel,
     state.runFilter,
     state.memberFilter,
@@ -555,16 +732,20 @@ function renderChat(board, forceFeed = false) {
     hiddenDeepCount,
     focusMember ? [focusMember.state, focusMember.steps, focusMember.activity, focusMember.error, focusMember.lastActiveMs] : null,
     [...state.expandedMsgs],
-    msgs.map((m) => [m.id, m.read, m.direction]),
+    msgs.map((m) => [m.id, m.read, m.direction, agentsById.get(m.from)?.state || '', agentsById.get(m.to)?.state || '']),
   ]);
   if (!forceFeed && sig === state.lastFeedSig) return;
-  const prevCount = state.lastFeedSig ? (state._lastMsgCount || 0) : msgs.length;
+  const filterKey = JSON.stringify([state.channel, state.runFilter, state.memberFilter, state.search, state.showTasks]);
+  const filterChanged = state.feedInitialized && filterKey !== state.lastFilterKey;
+  const prevCount = state.feedInitialized ? (state._lastMsgCount || 0) : msgs.length;
+  state.feedInitialized = true;
+  state.lastFilterKey = filterKey;
   state.lastFeedSig = sig;
   state._lastMsgCount = msgs.length;
 
   const canOpen = Boolean(window.sidecar?.ui?.toggleConversation);
   const focusBannerHtml = focusMember ? `
-    <div class="sb-member-focus-banner">
+    <div data-feed-slot="banner" class="sb-member-focus-banner">
       ${avatarHtml(focusMember, 42)}
       <div class="sb-member-focus-main">
         <div class="sb-member-focus-top">
@@ -588,65 +769,116 @@ function renderChat(board, forceFeed = false) {
     </div>` : '';
 
   const hiddenNoticeHtml = hiddenDeepCount > 0 ? `
-    <div class="sb-channel-notice">
+    <div data-feed-slot="notice" class="sb-channel-notice">
       <span>${escHtml(t('hiddenDeepNotice', { n: hiddenDeepCount }))}</span>
       <button type="button" data-switch-channel="all" class="sb-mini-text-btn">${escHtml(t('switchToAll'))}</button>
     </div>` : '';
 
   const feed = $('feed-list');
-  if (!msgs.length) {
-    feed.innerHTML = `${focusBannerHtml}<div class="sb-empty-body sb-feed-empty">${escHtml(t('emptyFeed'))}</div>${hiddenNoticeHtml}`;
-    return;
+  let bannerEl = feed.querySelector('[data-feed-slot="banner"]');
+  let emptyEl = feed.querySelector('[data-feed-slot="empty"]');
+  let noticeEl = feed.querySelector('[data-feed-slot="notice"]');
+
+  if (!focusBannerHtml) {
+    if (bannerEl) {
+      bannerEl.remove();
+      bannerEl = null;
+    }
+    state.lastFeedBannerHtml = '';
+  } else if (!bannerEl || focusBannerHtml !== state.lastFeedBannerHtml) {
+    const nextBanner = htmlToElement(focusBannerHtml);
+    if (bannerEl) feed.replaceChild(nextBanner, bannerEl);
+    else feed.insertBefore(nextBanner, feed.firstElementChild);
+    bannerEl = nextBanner;
+    state.lastFeedBannerHtml = focusBannerHtml;
   }
 
-  feed.innerHTML = focusBannerHtml + msgs.map((m) => {
-    const from = agentsById.get(m.from) || { id: m.from, role: m.fromRole || m.from, state: 'waiting', tint: 0, isMain: false, model: '' };
-    const to = agentsById.get(m.to) || { id: m.to, role: m.toRole || m.to, state: 'waiting', tint: 1, isMain: false, model: '' };
-    const tier = computeMessageTier(m, agentsById);
-    const avatarPx = tier === 0 ? (from.isMain ? 56 : 50) : 44;
+  if (!msgs.length) {
+    for (const el of feedMsgNodes.values()) el.remove();
+    feedMsgNodes.clear();
+    const emptyText = t('emptyFeed');
+    if (!emptyEl) {
+      emptyEl = htmlToElement(`<div data-feed-slot="empty" class="sb-empty-body sb-feed-empty">${escHtml(emptyText)}</div>`);
+      feed.insertBefore(emptyEl, noticeEl || null);
+    } else if (emptyEl.textContent !== emptyText) {
+      emptyEl.textContent = emptyText;
+    }
+  } else {
+    if (emptyEl) {
+      emptyEl.remove();
+      emptyEl = null;
+    }
 
-    const dir = m.direction || 'message';
-    const dirLabel = dir === 'assign' ? t('dirAssign')
-      : dir === 'report' ? t('dirReport')
-      : dir === 'task' ? t('dirTask')
-      : t('dirMessage');
+    const desiredIds = new Set(msgs.map((m) => m.id));
+    for (const [id, el] of feedMsgNodes) {
+      if (!desiredIds.has(id)) {
+        el.remove();
+        feedMsgNodes.delete(id);
+      }
+    }
 
-    const body = m.content || '';
-    const isLong = body.split('\n').length > 5 || body.length > 280;
-    const expanded = state.expandedMsgs.has(m.id);
-    const readHtml = m.read
-      ? `<span title="${escHtml(t('readDone'))}">✓</span>`
-      : `<span class="sb-unread-tag">${escHtml(t('unread'))}</span>`;
+    if (feedMsgNodes.size === 0) {
+      const frag = document.createDocumentFragment();
+      for (const m of msgs) {
+        const item = buildMessageItem(m, agentsById, packSig, locale);
+        const nextEl = htmlToElement(item.renderHtml());
+        msgElSig.set(nextEl, item.sig);
+        feedMsgNodes.set(m.id, nextEl);
+        frag.appendChild(nextEl);
+      }
+      feed.insertBefore(frag, noticeEl || null);
+    } else {
+      let cursor = bannerEl ? bannerEl.nextElementSibling : feed.firstElementChild;
+      for (const m of msgs) {
+        const item = buildMessageItem(m, agentsById, packSig, locale);
+        let el = feedMsgNodes.get(m.id);
+        if (el && el.parentElement === feed) {
+          if (msgElSig.get(el) !== item.sig) {
+            const nextEl = htmlToElement(item.renderHtml());
+            msgElSig.set(nextEl, item.sig);
+            feed.replaceChild(nextEl, el);
+            if (cursor === el) cursor = nextEl;
+            el = nextEl;
+            feedMsgNodes.set(m.id, el);
+          }
+          if (el === cursor) {
+            cursor = cursor.nextElementSibling;
+          } else {
+            feed.insertBefore(el, cursor);
+          }
+        } else {
+          const nextEl = htmlToElement(item.renderHtml());
+          msgElSig.set(nextEl, item.sig);
+          feed.insertBefore(nextEl, cursor);
+          feedMsgNodes.set(m.id, nextEl);
+        }
+      }
+    }
+  }
 
-    return `<article class="sb-msg depth-tier-${tier} ${isLong ? (expanded ? 'is-expanded' : 'is-collapsed') : ''}" data-msg-id="${escHtml(m.id)}">
-      <div class="sb-msg-rail-col">
-        <button type="button" data-inspect-agent="${escHtml(from.id)}" title="${escHtml(from.role)}${from.model ? ` (${escHtml(from.model)})` : ''}" class="sb-msg-avatar-btn">
-          ${avatarHtml(from, avatarPx)}
-        </button>
-        ${isLong ? `<button type="button" data-toggle-expand="${escHtml(m.id)}" class="sb-msg-rail rail-${escHtml(dir)}" title="${escHtml(expanded ? t('railCollapseHint') : t('railExpandHint'))}" aria-label="${escHtml(expanded ? t('collapse') : t('expand'))}"><span class="sb-msg-rail-line"></span></button>` : ''}
-      </div>
-      <div class="sb-msg-body-wrap">
-        <div class="sb-msg-hdr">
-          <div class="sb-msg-route">
-            <button type="button" data-inspect-agent="${escHtml(from.id)}" class="sb-actor-btn sender">${escHtml(from.role)}</button>
-            <span class="dir-badge dir-${escHtml(dir)}">${escHtml(dirLabel)}</span>
-            <button type="button" data-inspect-agent="${escHtml(to.id)}" class="sb-actor-btn target">${miniAvatarHtml(to)}<span>@${escHtml(to.role)}</span></button>
-          </div>
-          <div class="sb-msg-meta">
-            <span>${escHtml(formatTime(m.timestamp))}</span>
-            ${readHtml}
-          </div>
-        </div>
-        <div class="sb-msg-box box-${escHtml(dir)}">
-          <div class="sb-msg-content ${isLong && !expanded ? 'is-clamped' : ''}">${renderMarkdownSafe(body)}</div>
-          ${isLong && !expanded ? `<button type="button" data-toggle-expand="${escHtml(m.id)}" class="sb-clamp-fade" title="${escHtml(t('railExpandHint'))}" aria-label="${escHtml(t('expand'))}"></button>` : ''}
-        </div>
-      </div>
-    </article>`;
-  }).join('') + hiddenNoticeHtml;
+  if (!hiddenNoticeHtml) {
+    if (noticeEl) {
+      noticeEl.remove();
+      noticeEl = null;
+    }
+    state.lastFeedNoticeHtml = '';
+  } else if (!noticeEl || hiddenNoticeHtml !== state.lastFeedNoticeHtml) {
+    const nextNotice = htmlToElement(hiddenNoticeHtml);
+    if (noticeEl) feed.replaceChild(nextNotice, noticeEl);
+    else feed.appendChild(nextNotice);
+    noticeEl = nextNotice;
+    state.lastFeedNoticeHtml = hiddenNoticeHtml;
+  } else if (noticeEl !== feed.lastElementChild) {
+    feed.appendChild(noticeEl);
+  }
+
+  if (!msgs.length) return;
 
   if (state.autoFollow) {
     feed.scrollTop = feed.scrollHeight;
+    state.unreadNew = 0;
+    $('jump-latest').classList.add('hidden');
+  } else if (filterChanged) {
     state.unreadNew = 0;
     $('jump-latest').classList.add('hidden');
   } else if (msgs.length > prevCount) {
@@ -656,25 +888,56 @@ function renderChat(board, forceFeed = false) {
   }
 }
 
+function isRightDrawerVisible() {
+  return window.innerWidth < 680 ? state.narrowTab === 'graph' : state.showRight;
+}
+
 function renderRightDrawer(board) {
+  if (!isRightDrawerVisible()) return;
+
   const agents = board.agents || [];
   if (!state.selectedAgentId || !agents.some((a) => a.id === state.selectedAgentId)) {
     state.selectedAgentId = agents[0]?.id || '';
   }
 
-  renderLayeredGraph($('graph-svg'), {
-    agents,
-    messages: board.messages || [],
-    selectedId: state.selectedAgentId,
-    viewState: state.graph,
-    avatarHtmlFn: avatarHtml,
-    edgeCountLabelFn: (n) => t('graphEdgeCount', { n }),
-    stateLabelFn: (st) => t(`states.${st}`),
-  });
+  const packSig = activePackSig();
+  const locale = getLocale();
+
+  if (state.rightTab === 'map') {
+    const svgEl = $('graph-svg');
+    const graphWidth = Math.round(svgEl?.clientWidth || 0);
+    const graphSig = JSON.stringify([
+      packSig,
+      locale,
+      graphWidth,
+      state.selectedAgentId,
+      state.graph.scale,
+      state.graph.tx,
+      state.graph.ty,
+      agents.map((a) => [a.id, a.parentId, a.depth, a.role, a.state, a.model, a.tint]),
+      (board.messages || []).length,
+    ]);
+    if (graphSig !== state.lastGraphSig) {
+      state.lastGraphSig = graphSig;
+      renderLayeredGraph(svgEl, {
+        agents,
+        messages: board.messages || [],
+        selectedId: state.selectedAgentId,
+        viewState: state.graph,
+        avatarHtmlFn: avatarHtml,
+        edgeCountLabelFn: (n) => t('graphEdgeCount', { n }),
+        stateLabelFn: (st) => t(`states.${st}`),
+      });
+    }
+    return;
+  }
 
   const focusAg = agents.find((a) => a.id === state.selectedAgentId) || agents[0];
   if (!focusAg) {
-    $('rpane-focus').innerHTML = '';
+    if (state.lastFocusSig !== 'empty') {
+      state.lastFocusSig = 'empty';
+      $('rpane-focus').innerHTML = '';
+    }
     return;
   }
 
@@ -684,6 +947,22 @@ function renderRightDrawer(board) {
     .slice(-4)
     .reverse();
   const canOpen = Boolean(window.sidecar?.ui?.toggleConversation);
+  const focusSig = JSON.stringify([
+    packSig,
+    locale,
+    canOpen,
+    focusAg.id,
+    focusAg.role,
+    focusAg.state,
+    focusAg.steps,
+    focusAg.model,
+    focusAg.activity,
+    focusAg.error,
+    focusAg.tint,
+    related.map((m) => [m.id, m.timestamp, m.content.length]),
+  ]);
+  if (focusSig === state.lastFocusSig) return;
+  state.lastFocusSig = focusSig;
 
   $('rpane-focus').innerHTML = `
     <div class="sb-focus-card">
@@ -854,12 +1133,16 @@ function wireEvents() {
     renderAll(true);
   });
 
+  let searchTimer = null;
+
   $('conv-select').addEventListener('change', (e) => {
+    clearTimeout(searchTimer);
     state.convOverride = e.target.value;
     state.etag = '';
     state.runFilter = 'latest';
     state.memberFilter = '';
     state.selectedAgentId = '';
+    state.feedInitialized = false;
     state.expandedMsgs.clear();
     pollBoard(true);
   });
@@ -867,12 +1150,15 @@ function wireEvents() {
   $('run-select').addEventListener('change', (e) => {
     state.runFilter = e.target.value;
     state.memberFilter = '';
+    state.feedInitialized = false;
     renderAll(true);
   });
 
   $('btn-collapse-all').addEventListener('click', () => {
+    if (!state.expandedMsgs.size) return;
     state.expandedMsgs.clear();
-    if (state.board) renderAll(true);
+    const vb = scopedBoard()?.board;
+    if (vb) renderChat(vb, true);
   });
 
   $('btn-toggle-tree-all').addEventListener('click', () => {
@@ -942,9 +1228,15 @@ function wireEvents() {
     if (state.searchOpen) $('search-input').focus();
   });
   $('search-input').addEventListener('input', (e) => {
-    state.search = e.target.value;
-    const vb = scopedBoard()?.board;
-    if (vb) renderChat(vb, true);
+    const nextVal = e.target.value;
+    clearTimeout(searchTimer);
+    const applySearch = () => {
+      state.search = nextVal;
+      const vb = scopedBoard()?.board;
+      if (vb) renderChat(vb, true);
+    };
+    if (!nextVal) applySearch();
+    else searchTimer = setTimeout(applySearch, 120);
   });
   $('toggle-tasks').addEventListener('change', (e) => {
     state.showTasks = e.target.checked;
@@ -957,8 +1249,18 @@ function wireEvents() {
     renderAll(true);
   });
 
-  $('rtab-map').addEventListener('click', () => { state.rightTab = 'map'; applyLayout(); });
-  $('rtab-focus').addEventListener('click', () => { state.rightTab = 'focus'; applyLayout(); });
+  $('rtab-map').addEventListener('click', () => {
+    state.rightTab = 'map';
+    applyLayout();
+    const vb = scopedBoard()?.board;
+    if (vb) renderRightDrawer(vb);
+  });
+  $('rtab-focus').addEventListener('click', () => {
+    state.rightTab = 'focus';
+    applyLayout();
+    const vb = scopedBoard()?.board;
+    if (vb) renderRightDrawer(vb);
+  });
 
   $('feed-list').addEventListener('scroll', () => {
     const el = $('feed-list');
@@ -968,7 +1270,7 @@ function wireEvents() {
       state.unreadNew = 0;
       $('jump-latest').classList.add('hidden');
     }
-  });
+  }, { passive: true });
   $('jump-latest').addEventListener('click', () => {
     const el = $('feed-list');
     state.autoFollow = true;
@@ -1003,11 +1305,10 @@ function wireEvents() {
       if (wasExpanded) state.expandedMsgs.delete(id);
       else state.expandedMsgs.add(id);
       const vb = scopedBoard()?.board;
-      if (vb) renderChat(vb, true);
-      if (wasExpanded) {
+      const el = vb ? patchSingleMessage(vb, id) : null;
+      if (wasExpanded && el) {
         const feed = $('feed-list');
-        const el = [...feed.children].find((n) => n.dataset?.msgId === id);
-        if (el && el.getBoundingClientRect().top < feed.getBoundingClientRect().top) {
+        if (el.getBoundingClientRect().top < feed.getBoundingClientRect().top) {
           el.scrollIntoView({ block: 'nearest' });
         }
       }
@@ -1056,6 +1357,10 @@ function wireEvents() {
       document.body.classList.remove('sb-resizing');
       savePrefs({ leftWidth: state.leftWidth, rightWidth: state.rightWidth });
       drag = null;
+      if (side === 'right') {
+        const vb = scopedBoard()?.board;
+        if (vb) renderRightDrawer(vb);
+      }
     };
     el.addEventListener('pointerdown', (e) => {
       if (window.innerWidth < 680 || e.button !== 0) return;
@@ -1089,6 +1394,10 @@ function wireEvents() {
       else state.rightWidth = defW;
       savePrefs({ leftWidth: state.leftWidth, rightWidth: state.rightWidth });
       applyLayout();
+      if (side === 'right') {
+        const vb = scopedBoard()?.board;
+        if (vb) renderRightDrawer(vb);
+      }
     });
   };
   setupResizer($('resizer-left'), 'left', 180, 460, 240);
@@ -1117,7 +1426,11 @@ function wireEvents() {
   $('g-out').addEventListener('click', () => { state.graph.scale = Math.max(0.55, state.graph.scale - 0.15); const vb = scopedBoard()?.board; if (vb) renderRightDrawer(vb); });
   $('g-reset').addEventListener('click', () => { state.graph.scale = 1; state.graph.tx = 0; state.graph.ty = 0; const vb = scopedBoard()?.board; if (vb) renderRightDrawer(vb); });
 
-  window.addEventListener('resize', () => applyLayout());
+  window.addEventListener('resize', () => {
+    applyLayout();
+    const vb = scopedBoard()?.board;
+    if (vb) renderRightDrawer(vb);
+  });
 }
 
 async function boot() {

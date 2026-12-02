@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import '../ui/markdown.js';
 import '../ui/runs.js';
 
-const { renderMarkdownSafe, buildRuns, filterBoardByRun, computeMessageTier } = globalThis.SubagentBoard;
+const { renderMarkdownSafe, sliceMarkdownPreview, buildRuns, filterBoardByRun, computeMessageTier } = globalThis.SubagentBoard;
 
 describe('buildRuns & filterBoardByRun', () => {
   const sampleBoard = {
@@ -121,5 +121,21 @@ describe('renderMarkdownSafe', () => {
     assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
     assert.match(html, /<div class="md-p">click<\/div>/);
     assert.match(html, /<code class="md-code">\[kept\]\(javascript:bad\)<\/code>/);
+  });
+
+  it('slices long markdown into bounded previews that still render safely', () => {
+    const manyLines = Array.from({ length: 40 }, (_, i) => `Line ${i + 1}`).join('\r\n');
+    const previewLines = sliceMarkdownPreview(manyLines);
+    assert.equal(previewLines.split('\n').length, 8);
+    assert.match(previewLines, /^Line 1\n/);
+    assert.doesNotMatch(previewLines, /Line 9/);
+
+    const hugeSingleLine = 'a'.repeat(5000);
+    assert.equal(sliceMarkdownPreview(hugeSingleLine).length, 600);
+
+    const unclosedFence = ['## Code', '```js', 'const x = 1;', 'const y = 2;', 'const z = 3;', '```'].join('\n');
+    const cut = sliceMarkdownPreview(unclosedFence, 4, 600);
+    const html = renderMarkdownSafe(cut);
+    assert.match(html, /<div class="md-pre-lang">js<\/div><pre class="md-pre"><code>const x = 1;\nconst y = 2;<\/code><\/pre>/);
   });
 });

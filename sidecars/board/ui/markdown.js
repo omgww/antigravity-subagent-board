@@ -189,6 +189,18 @@
     return out.join('');
   }
 
+  function sliceMarkdownPreview(text, maxLines = 8, maxChars = 600) {
+    const raw = String(text || '');
+    const cap = Math.max(1, maxChars);
+    const limit = Math.max(1, maxLines);
+    const rough = raw.length > cap + limit ? raw.slice(0, cap + limit) : raw;
+    const normalized = rough.replace(/\r\n/g, '\n');
+    const lines = normalized.split('\n');
+    const head = lines.length > limit ? lines.slice(0, limit).join('\n') : normalized;
+    return head.length > cap ? head.slice(0, cap) : head;
+  }
+
   SB.escHtml = escHtml;
   SB.renderMarkdownSafe = renderMarkdownSafe;
+  SB.sliceMarkdownPreview = sliceMarkdownPreview;
 })();
